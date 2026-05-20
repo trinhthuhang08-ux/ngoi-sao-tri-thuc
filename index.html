@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="vi" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ngôi Sao Tri Thức - Pro Version</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Baloo 2', cursive; overflow: hidden; background: #0f172a; }
+        .app-bg { background: linear-gradient(135deg, #1e1b4b, #4338ca, #1e1b4b); color: #fff; height: 100vh; }
+        .card-option {
+            border: 4px solid rgba(255,255,255,0.1); border-radius: 2rem;
+            backdrop-filter: blur(15px); background: rgba(255,255,255,0.05);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .card-option.detected { border-color: #facc15; background: rgba(250,204,21,0.2); transform: scale(1.03); }
+        .card-option.correct-pick { border-color: #22c55e; background: rgba(34,197,94,0.3); }
+        .card-option.wrong-pick { border-color: #ef4444; background: rgba(239,68,68,0.3); }
+        .camera-feed { border-radius: 1.5rem; border: 4px solid rgba(255,255,255,0.2); transform: scaleX(-1); object-fit: cover; background: #000; }
+        .progress-dot { width: 14px; height: 14px; border-radius: 50%; background: rgba(255,255,255,0.2); }
+        .progress-dot.active { background: #facc15; box-shadow: 0 0 10px #facc15; }
+        .progress-dot.done-correct { background: #22c55e; }
+        .progress-dot.done-wrong { background: #ef4444; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+        .shake { animation: shake 0.2s ease-in-out 2; }
+    </style>
+</head>
+<body class="h-full">
+    <div id="app" class="app-bg flex flex-col h-full">
+        <div id="screen-start" class="flex flex-col items-center justify-center h-full text-center px-6">
+            <div class="text-9xl mb-6 animate-bounce">🌟</div>
+            <h1 class="text-7xl font-black mb-4 bg-gradient-to-r from-yellow-300 via-orange-400 to-red-500 bg-clip-text text-transparent">NGÔI SAO TRI THỨC</h1>
+            <p class="text-2xl text-blue-100 mb-10">Giơ tay phát biểu để trả lời câu hỏi nhé!</p>
+            <button class="bg-orange-500 hover:bg-orange-400 text-white text-3xl font-bold py-4 px-12 rounded-full shadow-2xl transition-transform hover:scale-110" onclick="startGame()">BẮT ĐẦU</button>
+        </div>
+
+        <div id="screen-game" class="hidden flex flex-col h-full p-6 relative">
+            <div class="flex items-center justify-between mb-4">
+                <div id="progressDots" class="flex gap-3"></div>
+                <div class="text-3xl font-bold text-yellow-400">Thời gian: <span id="timerText">10</span>s</div>
+            </div>
+
+            <div class="text-center mb-6">
+                <h2 id="questionText" class="text-4xl font-bold text-white leading-tight h-24 flex items-center justify-center px-20"></h2>
+            </div>
+
+            <div class="flex flex-1 gap-6 items-stretch min-h-0">
+                <div id="optA" class="card-option flex-1 flex flex-col items-center justify-center p-6 text-center relative overflow-hidden">
+                    <span class="text-xl font-bold text-yellow-400 absolute top-4">ĐÁP ÁN A</span>
+                    <div class="text-6xl mb-4">✋</div>
+                    <div id="optA-text" class="text-3xl font-bold mb-6"></div>
+                    <div class="w-full h-4 bg-white/10 rounded-full">
+                        <div id="optA-bar" class="h-full bg-yellow-400 transition-all duration-100" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <div class="flex flex-col items-center justify-center" style="width: 420px;">
+                    <video id="camera" class="camera-feed w-full h-64 mb-4" autoplay playsinline muted></video>
+                    <div id="poseStatus" class="text-lg font-bold text-yellow-400 text-center h-12">Đang chờ AI...</div>
+                </div>
+
+                <div id="optB" class="card-option flex-1 flex flex-col items-center justify-center p-6 text-center relative overflow-hidden">
+                    <span class="text-xl font-bold text-blue-400 absolute top-4">ĐÁP ÁN B</span>
+                    <div class="text-6xl mb-4">🙌</div>
+                    <div id="optB-text" class="text-3xl font-bold mb-6"></div>
+                    <div class="w-full h-4 bg-white/10 rounded-full">
+                        <div id="optB-bar" class="h-full bg-blue-400 transition-all duration-100" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="feedback" class="hidden absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md">
+                <div id="feedbackContent" class="text-center p-12 rounded-3xl"></div>
+            </div>
+        </div>
+
+        <div id="screen-result" class="hidden flex flex-col items-center justify-center h-full text-center p-6">
+            <div id="resultEmoji" class="text-9xl mb-6">🏆</div>
+            <h2 class="text-6xl font-bold mb-4 uppercase">Hoàn Thành!</h2>
+            <p id="resultText" class="text-3xl text-blue-200 mb-10"></p>
+            <button class="bg-green-500 hover:bg-green-400 text-white text-3xl font-bold py-4 px-12 rounded-full" onclick="location.reload()">CHƠI LẠI</button>
+        </div>
+    </div>
+
+    <script>
+        // 1. KHỞI TẠO ÂM THANH
+        const sndCorrect = new Audio('https://assets.mixkit.co/active_storage/sfx/2013/2013-preview.mp3'); // Ting ting
+        const sndWrong = new Audio('https://assets.mixkit.co/active_storage/sfx/2955/2955-preview.mp3');     // Buzz
+        const sndClick = new Audio('https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3');    // Tick
+
+        const questions = [
+            { q: "Con người có mấy quả thận?", a: "1 quả", b: "2 quả", correct: 'b' },
+            { q: "Thận có nhiệm vụ chính là gì?", a: "Lọc chất thải ra khỏi máu", b: "Giúp chúng ta thở", correct: 'a' },
+            { q: "Nước tiểu được tạo ra để làm gì?", a: "Thải chất cặn bã ra ngoài", b: "Giúp cơ thể nói chuyện", correct: 'a' }
+        ];
+
+        let currentQ = 0, score = 0, results = [], timeLeft = 10, timerInterval;
+        let holdA = 0, holdB = 0, answered = false;
+        const HOLD_NEEDED = 12; // Giảm xuống một chút để nhạy hơn
+
+        const pose = new Pose({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}` });
+        pose.setOptions({ modelComplexity: 0, smoothLandmarks: true, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
+        pose.onResults(onPoseResults);
+
+        async function startGame() {
+            document.getElementById('screen-start').classList.add('hidden');
+            document.getElementById('screen-game').classList.remove('hidden');
+            const videoElement = document.getElementById('camera');
+            const camera = new Camera(videoElement, {
+                onFrame: async () => { await pose.send({image: videoElement}); },
+                width: 480, height: 360
+            });
+            camera.start();
+            showQuestion();
+        }
+
+        function showQuestion() {
+            answered = false; holdA = 0; holdB = 0;
+            const data = questions[currentQ];
+            document.getElementById('questionText').textContent = data.q;
+            document.getElementById('optA-text').textContent = data.a;
+            document.getElementById('optB-text').textContent = data.b;
+            document.getElementById('optA-bar').style.width = '0%';
+            document.getElementById('optB-bar').style.width = '0%';
+            document.getElementById('optA').className = 'card-option flex-1 flex flex-col items-center justify-center p-6 text-center';
+            document.getElementById('optB').className = 'card-option flex-1 flex flex-col items-center justify-center p-6 text-center';
+            document.getElementById('feedback').classList.add('hidden');
+            buildProgress();
+            startTimer();
+        }
+
+        function onPoseResults(results) {
+            if (!results.poseLandmarks || answered) return;
+            const m = results.poseLandmarks;
+            const lWrist = m[15], rWrist = m[16], lSh = m[11], rSh = m[12];
+            
+            // Logic nhận diện tối ưu
+            const isLeftUp = lWrist.y < (lSh.y - 0.05) && lWrist.visibility > 0.5;
+            const isRightUp = rWrist.y < (rSh.y - 0.05) && rWrist.visibility > 0.5;
+
+            if (isLeftUp && isRightUp) {
+                holdB++; holdA = 0;
+                document.getElementById('poseStatus').textContent = "🙌 Đang chọn ĐÁP ÁN B...";
+            } else if (isLeftUp || isRightUp) {
+                holdA++; holdB = 0;
+                document.getElementById('poseStatus').textContent = "✋ Đang chọn ĐÁP ÁN A...";
+            } else {
+                holdA = Math.max(0, holdA - 1); holdB = Math.max(0, holdB - 1);
+                document.getElementById('poseStatus').textContent = "📸 Hãy giơ tay để chọn!";
+            }
+
+            document.getElementById('optA-bar').style.width = (holdA / HOLD_NEEDED * 100) + '%';
+            document.getElementById('optB-bar').style.width = (holdB / HOLD_NEEDED * 100) + '%';
+            document.getElementById('optA').classList.toggle('detected', holdA > 1);
+            document.getElementById('optB').classList.toggle('detected', holdB > 1);
+
+            if (holdA >= HOLD_NEEDED) submitAnswer('a');
+            if (holdB >= HOLD_NEEDED) submitAnswer('b');
+        }
+
+        function startTimer() {
+            timeLeft = 10;
+            const text = document.getElementById('timerText');
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft -= 1;
+                text.textContent = timeLeft;
+                if (timeLeft <= 3 && timeLeft > 0) sndClick.play(); // Tiếng tích tắc khi sắp hết giờ
+                if (timeLeft <= 0) { clearInterval(timerInterval); submitAnswer(null); }
+            }, 1000);
+        }
+
+        function submitAnswer(choice) {
+            if (answered) return;
+            answered = true;
+            clearInterval(timerInterval);
+            const correct = questions[currentQ].correct;
+            const isCorrect = choice === correct;
+            if (isCorrect) score++;
+            results.push(isCorrect);
+
+            const fb = document.getElementById('feedback');
+            const fc = document.getElementById('feedbackContent');
+            fb.classList.remove('hidden');
+            
+            if (isCorrect) {
+                sndCorrect.play(); // PHÁT TIẾNG TING TING
+                fc.innerHTML = `<div class="text-9xl mb-4">✅</div><div class="text-6xl font-bold text-green-400">ĐÚNG RỒI!</div>`;
+                document.getElementById(choice === 'a' ? 'optA' : 'optB').classList.add('correct-pick');
+            } else {
+                sndWrong.play(); // PHÁT TIẾNG BUZZ
+                fc.innerHTML = `<div class="text-9xl mb-4">❌</div><div class="text-6xl font-bold text-red-400">${choice === null ? 'HẾT GIỜ!' : 'SAI MẤT RỒI!'}</div>`;
+                if (choice) document.getElementById(choice === 'a' ? 'optA' : 'optB').classList.add('wrong-pick', 'shake');
+            }
+
+            setTimeout(() => {
+                currentQ++;
+                if (currentQ < questions.length) showQuestion();
+                else showFinalResult();
+            }, 2500);
+        }
+
+        function buildProgress() {
+            const container = document.getElementById('progressDots');
+            container.innerHTML = '';
+            for(let i=0; i<3; i++) {
+                const dot = document.createElement('div');
+                dot.className = `progress-dot ${i === currentQ ? 'active' : ''} ${results[i] === true ? 'done-correct' : (results[i] === false ? 'done-wrong' : '')}`;
+                container.appendChild(dot);
+            }
+        }
+
+        function showFinalResult() {
+            document.getElementById('screen-game').classList.add('hidden');
+            document.getElementById('screen-result').classList.remove('hidden');
+            document.getElementById('resultText').textContent = `Con đã hoàn thành xuất sắc ${score}/3 câu hỏi!`;
+        }
+    </script>
+</body>
+</html>
